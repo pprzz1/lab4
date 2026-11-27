@@ -1,0 +1,57 @@
+name: lab4-flights
+x-web: &web
+  build: .
+  image: lab4-flights-app
+  healthcheck:
+    test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+    interval: 3s
+    timeout: 3s
+    retries: 30
+x-db-env: &db-env
+  DB_SYNC: postgresql+psycopg://postgres:postgres@db:5432/flights
+  DB_ASYNC: postgresql+asyncpg://postgres:postgres@db:5432/flights
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flights
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d flights]
+      interval: 2s
+      retries: 30
+  seed:
+    build: .
+    image: lab4-flights-app
+    command: [python, init_db.py]
+    environment: *db-env
+    depends_on:
+      db: {condition: service_healthy}
+  p1:
+    <<: *web
+    command: [uvicorn, provider:app, --host, 0.0.0.0, --port, '8000']
+    environment: {CARRIER: P1, DELAY: '0.3', ERROR: '0.05', SLOW: '0', COUNT: '500'}
+  p2:
+    <<: *web
+    command: [uvicorn, provider:app, --host, 0.0.0.0, --port, '8000']
+    environment: {CARRIER: P2, DELAY: '0.5', ERROR: '0.05', SLOW: '0', COUNT: '500'}
+  p3:
+    <<: *web
+    command: [uvicorn, provider:app, --host, 0.0.0.0, --port, '8000']
+    environment: {CARRIER: P3, DELAY: '0.8', ERROR: '0.05', SLOW: '0.10', COUNT: '500'}
+  search:
+    <<: *web
+    ports: ['8000:8000']
+    cap_add: [SYS_PTRACE]
+    environment:
+      <<: *db-env
+      MODE: ${MODE:-sync}
+    depends_on:
+      db: {condition: service_healthy}
+      seed: {condition: service_completed_successfully}
+      p1: {condition: service_healthy}
+      p2: {condition: service_healthy}
+      p3: {condition: service_healthy}
+volumes:
+  pgdata:
